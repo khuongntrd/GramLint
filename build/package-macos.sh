@@ -15,9 +15,10 @@ cp "$ROOT/build/Info.plist" "$APP/Contents/Info.plist"
 
 # App icon
 ICONSET="$OUT/GramLint.iconset"; mkdir -p "$ICONSET"
-for s in 16 32 128 256; do
-  sips -z $s $s "$ROOT/src/GramLint/Assets/app.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s*2)) $((s*2)) "$ROOT/src/GramLint/Assets/app.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+# app-macos.png: 1024×1024 logo on the standard macOS rounded tile
+for s in 16 32 128 256 512; do
+  sips -z $s $s "$ROOT/src/GramLint/Assets/app-macos.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s*2)) $((s*2)) "$ROOT/src/GramLint/Assets/app-macos.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/GramLint.icns"
 
