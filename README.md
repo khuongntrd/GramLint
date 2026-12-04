@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="src/GramLint/Assets/app.png" width="128" alt="GramLint logo">
+</p>
+
 # GramLint
 
 A small, Grammarly-style grammar fixer for **Windows and macOS** that lives in the system tray / menu bar
