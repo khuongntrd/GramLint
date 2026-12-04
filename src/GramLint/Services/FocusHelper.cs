@@ -42,7 +42,8 @@ public sealed partial class FocusHelper
 
     // ---- Windows ----
     [LibraryImport("user32.dll")] private static partial IntPtr GetForegroundWindow();
-    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(IntPtr hWnd);
 
     // ---- macOS (Objective-C runtime) ----

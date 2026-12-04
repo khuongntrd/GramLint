@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using GramLint.Services;
@@ -9,6 +10,12 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--version"]) // used by CI as a smoke test of the packaged app
+        {
+            Console.WriteLine($"GramLint {typeof(Program).Assembly
+                .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion}");
+            return 0;
+        }
         if (args is ["--check", .. var rest]) return Check(string.Join(' ', rest)).GetAwaiter().GetResult();
 
         // Only one instance: two global hooks would both fire on the hotkey.

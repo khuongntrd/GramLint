@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  macos:
+    name: macOS · build & package
+    # macOS 26 image: Xcode 26 / macOS 26 SDK, needed to compile the Apple Intelligence bridge.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun swiftc --version
+          dotnet --version
+
+      - name: Check formatting
+        run: dotnet format GramLint.slnx --verify-no-changes
+
+      - name: Build (warnings are errors)
+        run: dotnet build GramLint.slnx -c Release -warnaserror
+
+      - name: Package GramLint.app
+        run: build/package-macos.sh osx-arm64
+
+      - name: Verify bundle
+        run: |
+          APP=artifacts/osx-arm64/GramLint.app
+          plutil -lint "$APP/Contents/Info.plist"
+          test -f "$APP/Contents/Resources/GramLint.icns"
+          codesign --verify --deep --strict "$APP"
+          # Apple Intelligence bridge (present once the hybrid engine is merged)
+          if [ -f src/GramLint/Native/macos/GramLintApple.swift ]; then
+            test -f "$APP/Contents/MacOS/libGramLintApple.dylib"
+            nm -gU "$APP/Contents/MacOS/libGramLintApple.dylib" | grep -q _gl_fm_rewrite
+            echo "Apple Intelligence bridge: OK"
+          fi
+
+      - name: Smoke test
+        run: artifacts/osx-arm64/GramLint.app/Contents/MacOS/GramLint --version | tee /dev/stderr | grep -q '^GramLint '
+
+      - name: Zip app
+        run: ditto -c -k --keepParent artifacts/osx-arm64/GramLint.app artifacts/GramLint-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GramLint-macos-arm64
+          path: artifacts/GramLint-macos-arm64.zip
+          retention-days: 14
+
+  windows:
+    name: Windows · build & package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build (warnings are errors)
+        run: dotnet build GramLint.slnx -c Release -warnaserror
+
+      - name: Package
+        shell: pwsh
+        run: ./build/package-windows.ps1 -Rid win-x64
+
+      - name: Verify package
+        shell: pwsh
+        run: |
+          $dir = "artifacts/win-x64/GramLint"
+          if (-not (Test-Path "$dir/GramLint.exe")) { throw "GramLint.exe missing" }
+          if (Test-Path "$dir/libGramLintApple.dylib") { throw "macOS-only bridge must not ship on Windows" }
+          if (-not (Test-Path "artifacts/win-x64/GramLint-win-x64.zip")) { throw "zip missing" }
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          # GramLint.exe is a GUI-subsystem app: redirect stdout to a file and wait for it.
+          $p = Start-Process artifacts/win-x64/GramLint/GramLint.exe -ArgumentList "--version" `
+                 -NoNewWindow -Wait -PassThru -RedirectStandardOutput version.txt
+          $out = Get-Content version.txt -Raw
+          Write-Host $out
+          if ($p.ExitCode -ne 0 -or $out -notmatch "^GramLint ") { throw "smoke test failed (exit $($p.ExitCode))" }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GramLint-win-x64
+          path: artifacts/win-x64/GramLint-win-x64.zip
+          retention-days: 14

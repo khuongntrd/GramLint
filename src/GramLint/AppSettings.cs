@@ -28,7 +28,8 @@ public sealed class AppSettings
 
     // ---------------------------------------------------------------------------------------------
 
-    [JsonIgnore] public static string DataDir { get; } = Path.Combine(
+    [JsonIgnore]
+    public static string DataDir { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GramLint");
 
     [JsonIgnore] public static string ModelsDir => Path.Combine(DataDir, "models");
