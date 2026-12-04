@@ -9,33 +9,64 @@ namespace GramLint.Services;
 /// </summary>
 public static partial class Cursor
 {
+    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
+
     public static (int X, int Y)? Position()
     {
         try
         {
             if (OperatingSystem.IsWindows())
+            {
                 return GetCursorPos(out var p) ? (p.X, p.Y) : null;
+            }
+
             if (OperatingSystem.IsMacOS())
             {
-                var ev = CGEventCreate(IntPtr.Zero);
-                if (ev == IntPtr.Zero) return null;
-                try { var p = CGEventGetLocation(ev); return ((int)p.X, (int)p.Y); }
-                finally { CFRelease(ev); }
+                var ev = CGEventCreate(nint.Zero);
+                if (ev == nint.Zero)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    var p = CGEventGetLocation(ev);
+                    return ((int)p.X, (int)p.Y);
+                }
+                finally
+                {
+                    CFRelease(ev);
+                }
             }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
         return null;
     }
 
-    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] private struct CGPoint { public double X, Y; }
-
-    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetCursorPos(out Point point);
 
-    private const string CoreGraphics = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
-    [LibraryImport(CoreGraphics)] private static partial IntPtr CGEventCreate(IntPtr source);
-    [LibraryImport(CoreGraphics)] private static partial CGPoint CGEventGetLocation(IntPtr ev);
+    [LibraryImport(CoreGraphics)]
+    private static partial nint CGEventCreate(nint source);
+
+    [LibraryImport(CoreGraphics)]
+    private static partial CGPoint CGEventGetLocation(nint ev);
+
     [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
-    private static partial void CFRelease(IntPtr cf);
+    private static partial void CFRelease(nint cf);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CGPoint
+    {
+        public double X;
+        public double Y;
+    }
 }

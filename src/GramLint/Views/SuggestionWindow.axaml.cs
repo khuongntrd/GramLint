@@ -13,27 +13,36 @@ public partial class SuggestionWindow : Window
     private IReadOnlyList<Suggestion> _suggestions = [];
     private Action? _action;
 
+    public SuggestionWindow()
+    {
+        InitializeComponent();
+        ActionButton.Click += (_, _) =>
+        {
+            var a = _action;
+            Hide();
+            a?.Invoke();
+        };
+        Deactivated += (_, _) => Dismiss(restoreFocus: false);
+        Closing += (_, e) =>
+        {
+            if (AllowClose)
+            {
+                return;
+            }
+
+            e.Cancel = true; // e.g. Alt+F4: keep the window around for reuse
+            Dismiss(restoreFocus: false);
+        };
+    }
+
     /// <summary>Raised with the chosen replacement text.</summary>
     public event Action<string>? Picked;
 
     /// <summary>Raised when the user dismisses the popup. True = via Esc (give focus back), false = clicked elsewhere.</summary>
     public event Action<bool>? Dismissed;
 
-    /// <summary>Set when the app is quitting, so the window may really close.</summary>
+    /// <summary>Gets or sets a value indicating whether the window may really close (set when the app is quitting).</summary>
     public bool AllowClose { get; set; }
-
-    public SuggestionWindow()
-    {
-        InitializeComponent();
-        ActionButton.Click += (_, _) => { var a = _action; Hide(); a?.Invoke(); };
-        Deactivated += (_, _) => Dismiss(restoreFocus: false);
-        Closing += (_, e) =>
-        {
-            if (AllowClose) return;
-            e.Cancel = true; // e.g. Alt+F4: keep the window around for reuse
-            Dismiss(restoreFocus: false);
-        };
-    }
 
     public void ShowLoading(string status, string? original = null)
     {
@@ -41,7 +50,7 @@ public partial class SuggestionWindow : Window
         StatusText.Text = status;
         Progress.IsVisible = true;
         Progress.IsIndeterminate = true;
-        OriginalText.Text = original?.Trim() ?? "";
+        OriginalText.Text = original?.Trim() ?? string.Empty;
         OriginalText.IsVisible = original is not null;
         EngineText.IsVisible = false;
         Options.ItemsSource = null;
@@ -56,10 +65,13 @@ public partial class SuggestionWindow : Window
         Progress.Value = fraction * 100;
     }
 
+    /// <summary>Shows the rewrite options.</summary>
+    /// <param name="suggestions">The options, picked with 1–3 or a click.</param>
+    /// <param name="status">Header text; defaults to "Pick a replacement".</param>
     /// <param name="engine">Name of the model that produced them, shown as a footer ("via …").</param>
     public void ShowSuggestions(IReadOnlyList<Suggestion> suggestions, string? status = null, string? engine = null)
     {
-        EngineText.Text = engine is null ? "" : $"via {engine}";
+        EngineText.Text = engine is null ? string.Empty : $"via {engine}";
         EngineText.IsVisible = engine is not null;
         _suggestions = suggestions;
         StatusText.Text = status ?? (suggestions.Count > 0 ? "Pick a replacement" : "No suggestions");
@@ -81,7 +93,8 @@ public partial class SuggestionWindow : Window
         ActionButton.Content = actionLabel;
     }
 
-    /// <summary>Shows the popup near a point given in screen pixels (falls back to the primary screen center).</summary>
+    /// <summary>Shows the popup near a point on screen.</summary>
+    /// <param name="anchor">Point in screen pixels, or null to center on the primary screen.</param>
     public void ShowAt(PixelPoint? anchor)
     {
         var screen = anchor is { } p ? Screens.ScreenFromPoint(p) : null;
@@ -91,19 +104,28 @@ public partial class SuggestionWindow : Window
             var area = screen.WorkingArea;
             var w = (int)(Width * screen.Scaling);
             var h = (int)(260 * screen.Scaling); // estimate; SizeToContent sets the real height
-            var pos = anchor ?? new PixelPoint(area.X + (area.Width - w) / 2, area.Y + area.Height / 3);
+            var pos = anchor ?? new PixelPoint(area.X + ((area.Width - w) / 2), area.Y + (area.Height / 3));
             pos = new PixelPoint(
-                Math.Clamp(pos.X - w / 4, area.X + 8, area.Right - w - 8),
+                Math.Clamp(pos.X - (w / 4), area.X + 8, area.Right - w - 8),
                 pos.Y + h + 24 > area.Bottom ? Math.Max(area.Y + 8, pos.Y - h - 16) : pos.Y + 24);
             Position = pos;
         }
-        if (!IsVisible) Show();
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
         Activate();
     }
 
     public void Dismiss(bool restoreFocus)
     {
-        if (!IsVisible) return;
+        if (!IsVisible)
+        {
+            return;
+        }
+
         Hide();
         Dismissed?.Invoke(restoreFocus);
     }
@@ -127,6 +149,7 @@ public partial class SuggestionWindow : Window
             Dismiss(restoreFocus: true);
             e.Handled = true;
         }
+
         base.OnKeyDown(e);
     }
 
