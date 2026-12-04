@@ -1,0 +1,221 @@
+name: Release
+
+# Push a version tag to publish a release:
+#   git tag v0.2.0 && git push origin v0.2.0
+# or run this workflow by hand with a version (it creates the tag on main).
+# Tags with a suffix (v0.2.0-beta.1) become pre-releases and don't update the Homebrew cask.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.2.0 (tag v0.2.0 is created on main)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  version:
+    name: Resolve version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - id: v
+        env:
+          INPUT: ${{ inputs.version }}
+          REF: ${{ github.ref_name }}
+        run: |
+          RAW="${INPUT:-$REF}"
+          VERSION="${RAW#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Version must look like 1.2.3 or 1.2.3-beta.1 (got '$RAW')"
+            exit 1
+          fi
+          PRERELEASE=false
+          [[ "$VERSION" == *-* ]] && PRERELEASE=true
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$VERSION (prerelease: $PRERELEASE)"
+
+  macos:
+    name: macOS · package
+    needs: version
+    runs-on: macos-26 # Xcode 26: builds the Apple Intelligence bridge
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ZIP: GramLint-${{ needs.version.outputs.tag }}-macos-arm64.zip
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Package GramLint.app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: build/package-macos.sh osx-arm64 "$VERSION"
+
+      - name: Verify
+        run: |
+          APP=artifacts/osx-arm64/GramLint.app
+          codesign --verify --deep --strict "$APP"
+          test -f "$APP/Contents/MacOS/libGramLintApple.dylib"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "${VERSION%%-*}"
+          "$APP/Contents/MacOS/GramLint" --version | tee /dev/stderr | grep -q "^GramLint $VERSION"
+
+      - name: Zip
+        run: ditto -c -k --keepParent artifacts/osx-arm64/GramLint.app "artifacts/$ZIP"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: artifacts/${{ env.ZIP }}
+
+  windows:
+    name: Windows · package
+    needs: version
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      ZIP: GramLint-${{ needs.version.outputs.tag }}-win-x64.zip
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Package
+        shell: pwsh
+        run: ./build/package-windows.ps1 -Rid win-x64 -Version $env:VERSION
+
+      - name: Verify
+        shell: pwsh
+        run: |
+          $p = Start-Process artifacts/win-x64/GramLint/GramLint.exe -ArgumentList "--version" `
+                 -NoNewWindow -Wait -PassThru -RedirectStandardOutput version.txt
+          $out = Get-Content version.txt -Raw
+          Write-Host $out
+          if ($p.ExitCode -ne 0 -or $out -notmatch "^GramLint $([regex]::Escape($env:VERSION))") { throw "wrong version: $out" }
+          Move-Item artifacts/win-x64/GramLint-win-x64.zip "artifacts/$env:ZIP"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: artifacts/${{ env.ZIP }}
+
+  release:
+    name: Publish GitHub release
+    needs: [version, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.version.outputs.tag }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum *.zip | tee SHA256SUMS.txt
+
+      - name: Release notes
+        run: |
+          cat > notes.md <<EOF
+          ## Install
+
+          **macOS** (Apple silicon, Homebrew):
+
+          \`\`\`bash
+          brew tap khuongntrd/gramlint https://github.com/khuongntrd/GramLint
+          brew install --cask gramlint
+          \`\`\`
+
+          Already installed? \`brew upgrade --cask gramlint\`.
+
+          Or download \`GramLint-$TAG-macos-arm64.zip\`, unzip and move **GramLint.app** to Applications.
+          The app isn't notarized yet: the first time, right-click it → **Open**, or run
+          \`xattr -dr com.apple.quarantine /Applications/GramLint.app\`.
+
+          **Windows** (x64): download \`GramLint-$TAG-win-x64.zip\`, unzip anywhere and run **GramLint.exe**.
+          SmartScreen may warn about an unknown publisher: choose **More info → Run anyway**.
+
+          On first launch, grant **Accessibility** permission (macOS) and either use the built-in
+          Apple Intelligence (macOS 26+) or download the local model from the menu.
+
+          EOF
+
+      - name: Create release
+        run: |
+          FLAGS=()
+          [ "$PRERELEASE" = true ] && FLAGS+=(--prerelease)
+          # Tag pushes already have the tag; manual runs create it on the commit being built.
+          gh release create "$TAG" dist/* \
+            --title "GramLint $TAG" \
+            --target "$GITHUB_SHA" \
+            --notes-file notes.md \
+            --generate-notes \
+            "${FLAGS[@]}"
+
+  homebrew:
+    name: Update Homebrew cask
+    needs: [version, release]
+    if: needs.version.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-macos
+          path: dist
+
+      - name: Bump Casks/gramlint.rb
+        run: |
+          SHA=$(sha256sum "dist/GramLint-$TAG-macos-arm64.zip" | cut -d' ' -f1)
+          sed -i -E "s/^  version \".*\"/  version \"$VERSION\"/; s/^  sha256 .*/  sha256 \"$SHA\"/" Casks/gramlint.rb
+          git diff
+
+      - uses: peter-evans/create-pull-request@v8
+        with:
+          branch: release/cask-${{ needs.version.outputs.tag }}
+          delete-branch: true
+          add-paths: Casks/gramlint.rb
+          commit-message: 'chore: update Homebrew cask to ${{ needs.version.outputs.tag }}'
+          title: 'chore: update Homebrew cask to ${{ needs.version.outputs.tag }}'
+          body: |
+            Points `Casks/gramlint.rb` at the [${{ needs.version.outputs.tag }} release](https://github.com/${{ github.repository }}/releases/tag/${{ needs.version.outputs.tag }}) and its checksum.
+            Merge to make `brew upgrade --cask gramlint` pick it up.

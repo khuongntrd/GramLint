@@ -17,6 +17,33 @@ and runs a **local AI model** (no cloud, no account).
 
 Default hotkey: **Ctrl+Alt+G** (Windows) · **⌘⇧G** (macOS). To change it, choose **Change shortcut…** in the tray menu. Press `1`/`2`/`3` or click to pick; `Esc` cancels.
 
+## Install
+
+**macOS** (Apple silicon) with Homebrew:
+
+```bash
+brew tap khuongntrd/gramlint https://github.com/khuongntrd/GramLint
+brew install --cask gramlint
+```
+
+Update with `brew upgrade --cask gramlint`.
+
+**Download:** get the macOS or Windows zip from [Releases](https://github.com/khuongntrd/GramLint/releases/latest).
+The builds aren't notarized/code-signed yet: on macOS right-click **GramLint.app → Open** the first time
+(Homebrew does this for you); on Windows choose **More info → Run anyway** if SmartScreen warns.
+
+### Releasing (maintainers)
+
+Push a version tag, or run the **Release** workflow by hand with a version:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The workflow builds and verifies both platforms, publishes a GitHub release with the zips and
+`SHA256SUMS.txt`, then opens a PR that points `Casks/gramlint.rb` at the new version.
+Merge that PR to ship it to Homebrew users. Tags like `v0.2.0-beta.1` become pre-releases and skip the cask.
+
 ## Stack
 
 | Concern | Library | Why |
