@@ -179,9 +179,7 @@ public partial class App : Application
 
     private PixelPoint? MouseAnchor()
     {
-        var (x, y) = _input.MousePosition;
-        if (x == 0 && y == 0) return null; // mouse never moved since start
-        return ToPixels(x, y);
+        return _input.MousePosition is var (x, y) ? ToPixels(x, y) : null;
     }
 
     /// <summary>Converts a point in the hook's coordinates into Avalonia screen pixels.</summary>

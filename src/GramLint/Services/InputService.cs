@@ -25,16 +25,14 @@ public sealed class InputService : IDisposable
 
     public event Action? HotkeyPressed;
 
-    /// <summary>Last known mouse position in the hook's coordinate space (pixels on Windows, points on macOS).</summary>
-    public (int X, int Y) MousePosition { get; private set; }
+    /// <summary>Current mouse position (pixels on Windows, points on macOS), read on demand.</summary>
+    public (int X, int Y)? MousePosition => Cursor.Position();
 
     public InputService(string hotkey)
     {
         _hotkey = Hotkey.Parse(hotkey);
         _hook.KeyPressed += OnKeyPressed;
         _hook.KeyReleased += (_, e) => _heldModifiers.TryRemove(e.Data.KeyCode, out byte _);
-        _hook.MouseMoved += (_, e) => MousePosition = (e.Data.X, e.Data.Y);
-        _hook.MouseDragged += (_, e) => MousePosition = (e.Data.X, e.Data.Y);
     }
 
     public string HotkeyDisplay => _hotkey.ToString();
@@ -57,8 +55,11 @@ public sealed class InputService : IDisposable
 
     public void CancelRecording() => _recorder = null;
 
-    /// <summary>Starts the hook on a background thread. Faults if the OS denies access (macOS Accessibility).</summary>
-    public Task StartAsync() => _hook.RunAsync();
+    /// <summary>
+    /// Starts the keyboard-only hook on a background thread (listening to mouse events too would wake the
+    /// app on every mouse movement). Faults if the OS denies access (macOS Accessibility).
+    /// </summary>
+    public Task StartAsync() => _hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
 
     private void OnKeyPressed(object? sender, KeyboardHookEventArgs e)
     {
