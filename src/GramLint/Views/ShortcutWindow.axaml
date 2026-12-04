@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="GramLint.Views.ShortcutWindow"
+        Title="GramLint Shortcut"
+        Width="380"
+        SizeToContent="Height"
+        CanResize="False"
+        Topmost="True"
+        WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="20" Spacing="14">
+    <TextBlock Text="Keyboard shortcut" FontSize="16" FontWeight="SemiBold" />
+    <TextBlock Text="Select text in any app, then press this shortcut to get suggestions."
+               TextWrapping="Wrap" Opacity="0.7" />
+
+    <Border x:Name="ShortcutBox" CornerRadius="8" Padding="12" BorderThickness="2"
+            BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <TextBlock x:Name="ShortcutText" FontSize="22" FontWeight="SemiBold"
+                 HorizontalAlignment="Center" />
+    </Border>
+
+    <TextBlock x:Name="HintText" TextWrapping="Wrap" FontSize="12" Opacity="0.7" />
+
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button x:Name="ResetButton" Content="Reset to default" />
+      <Button x:Name="RecordButton" Content="Record new shortcut" Classes="accent" />
+    </StackPanel>
+  </StackPanel>
+</Window>
