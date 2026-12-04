@@ -13,7 +13,9 @@ namespace GramLint;
 public partial class App : Application
 {
     private AppSettings _settings = null!;
-    private GrammarEngine _engine = null!;
+    private LocalModelEngine _local = null!;
+    private IRewriteEngine? _builtIn;          // OS model (Apple Intelligence), created when available
+    private string _builtInReason = "";
     private InputService _input = null!;
     private SelectionService _selection = null!;
     private SuggestionWindow _popup = null!;
@@ -24,6 +26,7 @@ public partial class App : Application
     private NativeMenuItem _permissionItem = null!;
     private ShortcutWindow? _shortcutWindow;
     private NativeMenuItem _downloadItem = null!;
+    private readonly List<(AiEngineMode Mode, NativeMenuItem Item)> _engineItems = [];
 
     private CancellationTokenSource? _requestCts;
     private CancellationTokenSource? _downloadCts;
@@ -36,8 +39,8 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             _settings = AppSettings.Load();
-            Log.Write($"--- GramLint started, hotkey={_settings.Hotkey}");
-            _engine = new GrammarEngine(_settings);
+            Log.Write($"--- GramLint started, hotkey={_settings.Hotkey}, engine={_settings.AiEngine}");
+            _local = new LocalModelEngine(_settings);
 
             _popup = new SuggestionWindow();
             _popup.Picked += text => _ = ReplaceAsync(text);
@@ -53,15 +56,15 @@ public partial class App : Application
             SetupTray();
             _ = StartHookAsync();
 
-            if (_engine.ModelExists) _ = LoadModelAsync();
-            else PromptDownload();
+            _ = InitEngineAsync();
 
             desktop.Exit += (_, _) =>
             {
                 _downloadCts?.Cancel();
                 _requestCts?.Cancel();
                 _input.Dispose();
-                _engine.Dispose();
+                _local.Dispose();
+                _builtIn?.Dispose();
             };
         }
         base.OnFrameworkInitializationCompleted();
@@ -124,16 +127,29 @@ public partial class App : Application
                 ShowMessage($"Selection is too long ({text.Length} chars, max {_settings.MaxSelectionChars}).", anchor: anchor);
                 return;
             }
-            if (!_engine.ModelExists)
+            var engine = ResolveEngine(out var problem, out var needsDownload);
+            if (engine is null)
             {
-                PromptDownload(anchor);
+                if (needsDownload) PromptDownload(anchor);
+                else ShowMessage(problem ?? "No AI engine available.", anchor: anchor);
                 return;
             }
 
-            _popup.ShowLoading(_engine.IsLoaded ? "Checking…" : "Loading model…", text);
+            _popup.ShowLoading(engine is LocalModelEngine { IsLoaded: false } ? "Loading model…" : "Checking…", text);
             _popup.ShowAt(anchor);
 
-            var suggestions = await Task.Run(() => _engine.SuggestAsync(text, cts.Token), cts.Token);
+            IReadOnlyList<Suggestion> suggestions;
+            try
+            {
+                suggestions = await Task.Run(() => engine.SuggestAsync(text, cts.Token), cts.Token);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && engine != _local
+                                       && _settings.AiEngine == AiEngineMode.Auto && _local.ModelExists)
+            {
+                // e.g. Apple Intelligence refused the text (safety filter) or isn't ready: use the local model.
+                Log.Write($"built-in engine failed, falling back to local model: {ex.Message}");
+                suggestions = await Task.Run(() => _local.SuggestAsync(text, cts.Token), cts.Token);
+            }
             if (cts.IsCancellationRequested) return;
 
             var noMistakes = suggestions.Count > 0 && suggestions[0].Text == text;
@@ -190,27 +206,94 @@ public partial class App : Application
         _popup.ShowAt(anchor);
     }
 
-    // ------------------------------------------------------------------ model
+    // ------------------------------------------------------------------ AI engine
+
+    /// <summary>
+    /// Picks the engine for the current setting. Returns null when nothing is usable yet:
+    /// <paramref name="needsDownload"/> = the local model must be downloaded, else <paramref name="problem"/> says why.
+    /// </summary>
+    private IRewriteEngine? ResolveEngine(out string? problem, out bool needsDownload)
+    {
+        problem = null;
+        needsDownload = false;
+        if (_settings.AiEngine != AiEngineMode.Local)
+        {
+            _builtIn ??= BuiltInEngine.TryCreate(out _builtInReason); // re-checked until available
+            if (_builtIn is not null) return _builtIn;
+            if (_settings.AiEngine == AiEngineMode.BuiltIn)
+            {
+                problem = $"{_builtInReason}. Choose AI engine → Local model in the menu to use a downloaded model instead.";
+                return null;
+            }
+        }
+        if (_local.ModelExists) return _local;
+        needsDownload = true;
+        return null;
+    }
+
+    /// <summary>Prepares the selected engine (prewarm / load / offer download) and updates the menu.</summary>
+    private async Task InitEngineAsync()
+    {
+        var engine = ResolveEngine(out var problem, out var needsDownload);
+        UpdateEngineMenu();
+        Log.Write($"engine: mode={_settings.AiEngine} → {engine?.DisplayName ?? (needsDownload ? "needs download" : problem)}; built-in: {_builtInReason}");
+        switch (engine)
+        {
+            case AppleIntelligenceEngine apple:
+                apple.Prewarm();
+                SetStatus($"AI: {apple.DisplayName}");
+                break;
+            case LocalModelEngine:
+                await LoadModelAsync();
+                break;
+            case null when needsDownload:
+                PromptDownload();
+                break;
+            case null:
+                SetStatus("AI: unavailable");
+                ShowMessage(problem!);
+                break;
+            default:
+                SetStatus($"AI: {engine.DisplayName}");
+                break;
+        }
+    }
+
+    private void UpdateEngineMenu()
+    {
+        foreach (var (mode, item) in _engineItems) item.IsChecked = mode == _settings.AiEngine;
+        var usingBuiltIn = _settings.AiEngine != AiEngineMode.Local && _builtIn is not null;
+        _downloadItem.IsVisible = !_local.ModelExists && !usingBuiltIn && _settings.AiEngine != AiEngineMode.BuiltIn;
+    }
+
+    private void SetEngineMode(AiEngineMode mode)
+    {
+        _settings.AiEngine = mode;
+        _settings.Save();
+        _ = InitEngineAsync();
+    }
 
     private async Task LoadModelAsync()
     {
-        SetStatus("Model: loading…");
+        SetStatus("AI: loading local model…");
         try
         {
-            await Task.Run(() => _engine.EnsureLoadedAsync());
-            SetStatus($"Model: {Path.GetFileName(_settings.ModelPath)}");
+            await Task.Run(() => _local.EnsureLoadedAsync());
+            SetStatus($"AI: {_local.DisplayName}");
         }
         catch (Exception ex)
         {
-            SetStatus("Model: failed to load");
+            SetStatus("AI: local model failed to load");
             ShowMessage($"Could not load the model: {ex.Message}");
         }
     }
 
     private void PromptDownload(PixelPoint? anchor = null)
     {
-        SetStatus("Model: not downloaded");
-        ShowMessage($"GramLint needs a local AI model ({Path.GetFileName(_settings.ModelPath)}, ~1 GB, one-time download).",
+        SetStatus("AI: local model not downloaded");
+        var why = _settings.AiEngine == AiEngineMode.Auto && _builtInReason is { Length: > 0 } r && r != "Available"
+            ? $"{r}, so GramLint " : "GramLint ";
+        ShowMessage($"{why}needs a local AI model ({Path.GetFileName(_settings.ModelPath)}, ~1 GB, one-time download).",
             "Download model", () => _ = DownloadModelAsync(), anchor);
     }
 
@@ -224,7 +307,7 @@ public partial class App : Application
 
         var progress = new Progress<double>(p =>
         {
-            SetStatus($"Model: downloading {p:P0}");
+            SetStatus($"AI: downloading local model {p:P0}");
             _popup.ShowProgress($"Downloading model… {p:P0}", p);
         });
         try
@@ -234,17 +317,17 @@ public partial class App : Application
             await LoadModelAsync();
             ShowMessage($"Ready! Select text anywhere and press {_input.HotkeyDisplay}.");
         }
-        catch (OperationCanceledException) { SetStatus("Model: not downloaded"); }
+        catch (OperationCanceledException) { SetStatus("AI: local model not downloaded"); }
         catch (Exception ex)
         {
-            SetStatus("Model: not downloaded");
+            SetStatus("AI: local model not downloaded");
             ShowMessage($"Download failed: {ex.Message}", "Retry", () => _ = DownloadModelAsync());
         }
         finally
         {
             _downloadCts = null;
             _downloadItem.IsEnabled = true;
-            _downloadItem.IsVisible = !_engine.ModelExists;
+            UpdateEngineMenu();
         }
     }
 
@@ -253,8 +336,8 @@ public partial class App : Application
     private void SetupTray()
     {
         var mac = OperatingSystem.IsMacOS();
-        _statusItem = new NativeMenuItem("Model: …") { IsEnabled = false };
-        _downloadItem = new NativeMenuItem("Download model…") { IsVisible = !_engine.ModelExists };
+        _statusItem = new NativeMenuItem("AI: …") { IsEnabled = false };
+        _downloadItem = new NativeMenuItem("Download local model…") { IsVisible = false };
         _downloadItem.Click += (_, _) => _ = DownloadModelAsync();
 
         _permissionItem = new NativeMenuItem("⚠ Accessibility permission needed — click to open") { IsVisible = false };
@@ -269,6 +352,7 @@ public partial class App : Application
             _statusItem,
             new NativeMenuItemSeparator(),
             Item("Change shortcut…", ShowShortcutWindow),
+            EngineMenu(),
             _downloadItem,
             Item("Edit settings…", () => Open(AppSettings.SettingsPath)),
             Item("Open models folder", () => Open(AppSettings.ModelsDir)),
@@ -286,6 +370,25 @@ public partial class App : Application
         };
         if (mac) MacOSProperties.SetIsTemplateIcon(tray, true); // follows light/dark menu bar
         TrayIcon.SetIcons(this, [tray]);
+    }
+
+    private NativeMenuItem EngineMenu()
+    {
+        var submenu = new NativeMenu();
+        var builtInName = OperatingSystem.IsMacOS() ? "Built-in (Apple Intelligence)" : "Built-in";
+        foreach (var (mode, label) in new[]
+                 {
+                     (AiEngineMode.Auto, "Automatic (built-in if available)"),
+                     (AiEngineMode.BuiltIn, builtInName),
+                     (AiEngineMode.Local, "Local model (download)"),
+                 })
+        {
+            var item = new NativeMenuItem(label) { ToggleType = MenuItemToggleType.Radio, IsChecked = mode == _settings.AiEngine };
+            item.Click += (_, _) => SetEngineMode(mode);
+            submenu.Add(item);
+            _engineItems.Add((mode, item));
+        }
+        return new NativeMenuItem("AI engine") { Menu = submenu };
     }
 
     private void UpdateHotkeyItem() => _hotkeyItem.Header = $"Select text, then press {_input.HotkeyDisplay}";

@@ -9,6 +9,12 @@ public sealed class AppSettings
     /// <summary>Global hotkey, e.g. "Ctrl+Alt+G", "Cmd+Shift+G", "Ctrl+Shift+Space".</summary>
     public string Hotkey { get; set; } = OperatingSystem.IsMacOS() ? "Cmd+Shift+G" : "Ctrl+Alt+G";
 
+    /// <summary>
+    /// Which AI runs the rewrites. Auto: the OS's built-in model when available (no download), else the local model.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<AiEngineMode>))]
+    public AiEngineMode AiEngine { get; set; } = AiEngineMode.Auto;
+
     /// <summary>GGUF file name inside the models folder, or an absolute path.</summary>
     public string ModelFile { get; set; } = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
 
@@ -62,4 +68,14 @@ public sealed class AppSettings
     }
 
     public void Save() => File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
+}
+
+public enum AiEngineMode
+{
+    /// <summary>Built-in OS model if available, otherwise the downloaded local model.</summary>
+    Auto,
+    /// <summary>Only the OS's built-in model (Apple Intelligence on macOS).</summary>
+    BuiltIn,
+    /// <summary>Only the downloaded local model.</summary>
+    Local,
 }
