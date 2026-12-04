@@ -52,6 +52,7 @@ public partial class SuggestionWindow : Window
         Progress.IsIndeterminate = true;
         OriginalText.Text = original?.Trim() ?? string.Empty;
         OriginalText.IsVisible = original is not null;
+        EngineText.IsVisible = false;
         Options.ItemsSource = null;
         ActionRow.IsVisible = false;
     }
@@ -64,8 +65,14 @@ public partial class SuggestionWindow : Window
         Progress.Value = fraction * 100;
     }
 
-    public void ShowSuggestions(IReadOnlyList<Suggestion> suggestions, string? status = null)
+    /// <summary>Shows the rewrite options.</summary>
+    /// <param name="suggestions">The options, picked with 1–3 or a click.</param>
+    /// <param name="status">Header text; defaults to "Pick a replacement".</param>
+    /// <param name="engine">Name of the model that produced them, shown as a footer ("via …").</param>
+    public void ShowSuggestions(IReadOnlyList<Suggestion> suggestions, string? status = null, string? engine = null)
     {
+        EngineText.Text = engine is null ? string.Empty : $"via {engine}";
+        EngineText.IsVisible = engine is not null;
         _suggestions = suggestions;
         StatusText.Text = status ?? (suggestions.Count > 0 ? "Pick a replacement" : "No suggestions");
         Progress.IsVisible = false;
@@ -79,6 +86,7 @@ public partial class SuggestionWindow : Window
         StatusText.Text = message;
         Progress.IsVisible = false;
         OriginalText.IsVisible = false;
+        EngineText.IsVisible = false;
         Options.ItemsSource = null;
         _action = action;
         ActionRow.IsVisible = actionLabel is not null;

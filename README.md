@@ -22,6 +22,7 @@ Default hotkey: **Ctrl+Alt+G** (Windows) · **⌘⇧G** (macOS). To change it, c
 | Concern | Library | Why |
 |---|---|---|
 | UI, tray / menu bar | [Avalonia 12](https://avaloniaui.net) (.NET 10) | Cross-platform XAML with a built-in `TrayIcon`. .NET MAUI has no tray support, and on macOS it runs through Mac Catalyst, where global hotkeys and keystroke simulation are impractical. |
+| Built-in AI (macOS) | Apple Intelligence via [Foundation Models](https://developer.apple.com/documentation/foundationmodels), through a small Swift bridge | No download on Macs that support it |
 | Local AI | [LLamaSharp](https://github.com/SciSharp/LLamaSharp) (llama.cpp) | Runs GGUF models on the CPU, and on the GPU through Metal on Apple Silicon |
 | Model | Qwen2.5-1.5B-Instruct Q4_K_M (~1.1 GB) | A good balance of speed and quality for grammar. You can swap it in the settings. |
 | Global hotkey, Ctrl/⌘+C/V simulation | [SharpHook](https://github.com/TolikPylypchuk/SharpHook) (libuiohook) | Works on both Windows and macOS |
@@ -29,6 +30,30 @@ Default hotkey: **Ctrl+Alt+G** (Windows) · **⌘⇧G** (macOS). To change it, c
 
 The model's output is constrained with a **GBNF grammar** to an exact JSON shape
 (`{"fixed": …, "clearer": …, "formal": …}`). Because of this, even a tiny model always returns 3 parseable options.
+
+## AI engine (hybrid)
+
+GramLint can use the operating system's **built-in** on-device model, or a **local model** it downloads once.
+To choose, use **AI engine** in the tray menu, or `"AiEngine"` in the settings:
+
+| Setting | Behaviour |
+|---|---|
+| `Auto` (default) | Uses the built-in model when it's available, so nothing is downloaded. Otherwise uses the local model. If the built-in model fails on a text (for example, its safety filter refuses it), GramLint retries with the local model, if one is downloaded. |
+| `BuiltIn` | Uses the built-in model only. |
+| `Local` | Uses the downloaded local model only (Qwen2.5-1.5B by default). |
+
+The built-in model on each platform:
+- **macOS:** Apple Intelligence (Foundation Models). Requires macOS 26 or later on Apple silicon, with Apple Intelligence turned on in System Settings.
+  `Native/macos/GramLintApple.swift` is compiled into `libGramLintApple.dylib` when you build on a Mac. This needs the Xcode command-line tools with the macOS 26+ SDK.
+  If those tools are missing, the build still succeeds without the bridge, and GramLint uses the local model.
+- **Windows:** not supported yet. The planned option is Windows AI (Phi Silica) on Copilot+ PCs. It would plug into `Services/BuiltInEngine.cs`.
+
+To try the engines from the command line:
+
+```bash
+dotnet run --project src/GramLint -- --check --engine builtin "their going too the store tomorow"
+dotnet run --project src/GramLint -- --check --engine local   "their going too the store tomorow"
+```
 
 ## How it works
 
@@ -81,6 +106,7 @@ Choose **Edit settings…** in the tray menu. GramLint reads the settings at sta
 ```jsonc
 {
   "Hotkey": "Ctrl+Alt+G",          // modifiers: Ctrl, Alt/Option, Shift, Cmd/Win; key: A–Z, 0–9, Space, F1…
+  "AiEngine": "Auto",              // Auto | BuiltIn | Local
   "ModelFile": "qwen2.5-1.5b-instruct-q4_k_m.gguf",   // file in models folder, or absolute path
   "ModelUrl": "https://huggingface.co/…",            // used by "Download model…"
   "GpuLayers": 99,                 // 99 = everything on GPU (Metal on Mac); 0 = CPU only
@@ -113,7 +139,10 @@ src/GramLint/
   Program.cs                 entry point, single-instance, --check mode
   App.axaml(.cs)             tray menu + hotkey → suggest → replace flow
   AppSettings.cs             settings.json
-  Services/GrammarEngine.cs  LLamaSharp model, prompt, GBNF-constrained JSON
+  Services/IRewriteEngine.cs engine interface + shared result parsing
+  Services/BuiltInEngine.cs  OS built-in model (Apple Intelligence bridge on macOS)
+  Services/LocalModelEngine.cs  LLamaSharp model, prompt, GBNF-constrained JSON
+  Native/macos/              Swift bridge to Apple's Foundation Models
   Services/InputService.cs   global hotkey, mouse position, Ctrl/⌘+C/V simulation
   Services/SelectionService.cs  copy selection / paste replacement, clipboard restore
   Services/FocusHelper.cs    return focus to the original app (Win32 / AppKit)

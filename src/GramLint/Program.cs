@@ -20,7 +20,7 @@ internal static class Program
 
         if (args is ["--check", .. var rest])
         {
-            return Check(string.Join(' ', rest)).GetAwaiter().GetResult();
+            return Check(rest).GetAwaiter().GetResult();
         }
 
         // Only one instance: two global hooks would both fire on the hotkey.
@@ -39,21 +39,44 @@ internal static class Program
             .With(new MacOSPlatformOptions { ShowInDock = false }) // menu-bar only app
             .LogToTrace();
 
-    /// <summary>Headless test of the model: GramLint --check "text with mistake".</summary>
-    private static async Task<int> Check(string text)
+    /// <summary>
+    /// Headless test: GramLint --check [--engine builtin|local] "text with mistake".
+    /// Default engine follows settings (Auto: built-in if available).
+    /// </summary>
+    private static async Task<int> Check(string[] args)
     {
         var settings = AppSettings.Load();
-        using var engine = new GrammarEngine(settings);
+        var mode = settings.AiEngine;
+        if (args is ["--engine", var e, .. var rest])
+        {
+            mode = Enum.Parse<AiEngineMode>(e.Replace("builtin", "BuiltIn"), true);
+            args = rest;
+        }
+
+        var text = string.Join(' ', args);
+
+        IRewriteEngine? engine = null;
+        if (mode != AiEngineMode.Local)
+        {
+            engine = BuiltInEngine.TryCreate(out var reason);
+            Console.WriteLine($"Built-in: {reason}");
+            if (engine is null && mode == AiEngineMode.BuiltIn)
+            {
+                return 1;
+            }
+        }
+
+        engine ??= new LocalModelEngine(settings);
+        using var _ = engine;
+        Console.WriteLine($"Engine: {engine.DisplayName}  (popup shows: via {engine.ShortName})");
+
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await engine.EnsureLoadedAsync();
-        Console.WriteLine($"Model loaded in {sw.ElapsedMilliseconds} ms");
-        sw.Restart();
         foreach (var s in await engine.SuggestAsync(text, CancellationToken.None))
         {
             Console.WriteLine($"[{s.Label}] {s.Text}");
         }
 
-        Console.WriteLine($"Generated in {sw.ElapsedMilliseconds} ms");
+        Console.WriteLine($"Done in {sw.ElapsedMilliseconds} ms");
         return 0;
     }
 }

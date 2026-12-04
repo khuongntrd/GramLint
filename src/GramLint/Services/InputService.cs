@@ -6,7 +6,7 @@ using SharpHook.Simulation;
 namespace GramLint.Services;
 
 /// <summary>
-/// Global keyboard/mouse hook (hotkey + cursor position) and keystroke simulation (copy/paste),
+/// Global keyboard hook (hotkey) and keystroke simulation (copy/paste),
 /// via SharpHook (libuiohook) on both Windows and macOS.
 /// </summary>
 public sealed class InputService : IDisposable
@@ -28,14 +28,12 @@ public sealed class InputService : IDisposable
         _hotkey = Hotkey.Parse(hotkey);
         _hook.KeyPressed += OnKeyPressed;
         _hook.KeyReleased += (_, e) => _heldModifiers.TryRemove(e.Data.KeyCode, out byte _);
-        _hook.MouseMoved += (_, e) => MousePosition = (e.Data.X, e.Data.Y);
-        _hook.MouseDragged += (_, e) => MousePosition = (e.Data.X, e.Data.Y);
     }
 
     public event Action? HotkeyPressed;
 
-    /// <summary>Gets the last known mouse position in the hook's coordinate space (pixels on Windows, points on macOS).</summary>
-    public (int X, int Y) MousePosition { get; private set; }
+    /// <summary>Gets the current mouse position (pixels on Windows, points on macOS), read on demand.</summary>
+    public (int X, int Y)? MousePosition => Cursor.Position();
 
     public string HotkeyDisplay => _hotkey.ToString();
 
@@ -62,9 +60,12 @@ public sealed class InputService : IDisposable
 
     public void CancelRecording() => _recorder = null;
 
-    /// <summary>Starts the hook on a background thread. Faults if the OS denies access (macOS Accessibility).</summary>
+    /// <summary>
+    /// Starts the keyboard-only hook on a background thread (listening to mouse events too would wake the
+    /// app on every mouse movement). Faults if the OS denies access (macOS Accessibility).
+    /// </summary>
     /// <returns>A task that completes when the hook stops.</returns>
-    public Task StartAsync() => _hook.RunAsync();
+    public Task StartAsync() => _hook.RunAsync(GlobalHookType.Keyboard, useBackgroundThread: true);
 
     /// <summary>
     /// Waits until the user releases the hotkey modifiers; otherwise a simulated Ctrl+C would become Ctrl+Alt+C.

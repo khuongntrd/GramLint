@@ -29,4 +29,30 @@
     <PackageReference Include="SharpHook" Version="8.0.3" />
     <PackageReference Include="TextCopy" Version="6.2.1" />
   </ItemGroup>
+  <!--
+    macOS: compile the Swift bridge to Apple Intelligence (libGramLintApple.dylib) and ship it next to the app.
+    Needs the Xcode command-line tools with the macOS 26+ SDK. If that fails, the build continues without it
+    and GramLint simply uses the local model.
+  -->
+  <PropertyGroup>
+    <BuildAppleBridge Condition="$([MSBuild]::IsOSPlatform('OSX')) And ('$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'osx-arm64')">true</BuildAppleBridge>
+    <AppleBridgeSource>$(MSBuildProjectDirectory)/Native/macos/GramLintApple.swift</AppleBridgeSource>
+    <!-- BaseIntermediateOutputPath (obj/) is already defined here; IntermediateOutputPath is not yet. -->
+    <AppleBridgeDylib>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)apple/libGramLintApple.dylib</AppleBridgeDylib>
+  </PropertyGroup>
+
+  <Target Name="CompileAppleBridge" BeforeTargets="AssignTargetPaths" Condition="'$(BuildAppleBridge)' == 'true'"
+          Inputs="$(AppleBridgeSource)" Outputs="$(AppleBridgeDylib)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(AppleBridgeDylib)))" />
+    <Exec ContinueOnError="WarnAndContinue"
+          Command="xcrun swiftc -emit-library -O -module-name GramLintApple -target arm64-apple-macos26.0 -o &quot;$(AppleBridgeDylib)&quot; &quot;$(AppleBridgeSource)&quot;" />
+  </Target>
+
+  <Target Name="IncludeAppleBridge" BeforeTargets="AssignTargetPaths" AfterTargets="CompileAppleBridge"
+          Condition="'$(BuildAppleBridge)' == 'true' And Exists('$(AppleBridgeDylib)')">
+    <ItemGroup>
+      <None Include="$(AppleBridgeDylib)" Link="libGramLintApple.dylib"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

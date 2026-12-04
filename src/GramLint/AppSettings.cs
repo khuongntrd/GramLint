@@ -3,6 +3,18 @@ using System.Text.Json.Serialization;
 
 namespace GramLint;
 
+public enum AiEngineMode
+{
+    /// <summary>Built-in OS model if available, otherwise the downloaded local model.</summary>
+    Auto,
+
+    /// <summary>Only the OS's built-in model (Apple Intelligence on macOS).</summary>
+    BuiltIn,
+
+    /// <summary>Only the downloaded local model.</summary>
+    Local,
+}
+
 /// <summary>User settings, stored as JSON in the app data folder. Edit the file and restart to apply (the hotkey can also be changed live from the tray menu).</summary>
 public sealed class AppSettings
 {
@@ -25,6 +37,12 @@ public sealed class AppSettings
 
     /// <summary>Gets or sets the global hotkey, e.g. "Ctrl+Alt+G", "Cmd+Shift+G", "Ctrl+Shift+Space".</summary>
     public string Hotkey { get; set; } = OperatingSystem.IsMacOS() ? "Cmd+Shift+G" : "Ctrl+Alt+G";
+
+    /// <summary>
+    /// Gets or sets which AI runs the rewrites. Auto: the OS's built-in model when available (no download), else the local model.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<AiEngineMode>))]
+    public AiEngineMode AiEngine { get; set; } = AiEngineMode.Auto;
 
     /// <summary>Gets or sets the GGUF model file name inside the models folder, or an absolute path.</summary>
     public string ModelFile { get; set; } = "qwen2.5-1.5b-instruct-q4_k_m.gguf";

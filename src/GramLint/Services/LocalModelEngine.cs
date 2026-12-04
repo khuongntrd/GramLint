@@ -8,8 +8,11 @@ using LLama.Transformers;
 
 namespace GramLint.Services;
 
-/// <summary>Runs a small local instruct model (GGUF via llama.cpp) to produce three rewrites of a text.</summary>
-public sealed class GrammarEngine : IDisposable
+/// <summary>
+/// Runs a small downloaded instruct model (GGUF via llama.cpp) to produce three rewrites of a text.
+/// Works on any machine; used when no built-in OS model is available (or when chosen in settings).
+/// </summary>
+public sealed class LocalModelEngine : IRewriteEngine
 {
     private const string SystemPrompt =
         """
@@ -45,7 +48,7 @@ public sealed class GrammarEngine : IDisposable
     private LLamaWeights? _weights;
     private ModelParams? _params;
 
-    static GrammarEngine()
+    static LocalModelEngine()
     {
         // llama.cpp is very chatty; keep only errors.
         NativeLibraryConfig.All.WithLogCallback((level, message) =>
@@ -57,7 +60,14 @@ public sealed class GrammarEngine : IDisposable
         });
     }
 
-    public GrammarEngine(AppSettings settings) => _settings = settings;
+    public LocalModelEngine(AppSettings settings) => _settings = settings;
+
+    public string DisplayName => $"Local model ({Path.GetFileNameWithoutExtension(_settings.ModelPath)})";
+
+    /// <summary>Gets "qwen2.5-1.5b-instruct-q4_k_m.gguf" → "Local model · qwen2.5-1.5b".</summary>
+    public string ShortName =>
+        "Local model · " + System.Text.RegularExpressions.Regex.Replace(
+            Path.GetFileNameWithoutExtension(_settings.ModelPath), @"(?i)[-_.](instruct|chat|it|q\d).*$", string.Empty);
 
     public bool IsLoaded => _weights is not null;
     public bool ModelExists => File.Exists(_settings.ModelPath);
@@ -131,7 +141,7 @@ public sealed class GrammarEngine : IDisposable
                 output.Append(piece);
             }
 
-            return Parse(output.ToString(), text);
+            return Suggestions.FromJson(output.ToString(), text);
         }
         finally
         {
@@ -140,26 +150,4 @@ public sealed class GrammarEngine : IDisposable
     }
 
     public void Dispose() => _weights?.Dispose();
-
-    private static IReadOnlyList<Suggestion> Parse(string json, string original)
-    {
-        using var doc = JsonDocument.Parse(json);
-        string Get(string key) => doc.RootElement.TryGetProperty(key, out var v)
-            ? (v.GetString() ?? string.Empty).Replace("<text>", string.Empty).Replace("</text>", string.Empty).Trim()
-            : string.Empty;
-
-        var list = new List<Suggestion>
-        {
-            new("Fixed", Get("fixed")),
-            new("Clearer", Get("clearer")),
-            new("Formal", Get("formal")),
-        };
-
-        // Preserve surrounding whitespace of the selection (e.g. a trailing newline the user selected).
-        var lead = original[..(original.Length - original.TrimStart().Length)];
-        var trail = original[original.TrimEnd().Length..];
-        return list.Where(s => s.Text.Length > 0)
-                   .Select(s => s with { Text = lead + s.Text + trail })
-                   .ToList();
-    }
 }
