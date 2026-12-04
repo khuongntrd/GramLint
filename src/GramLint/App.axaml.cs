@@ -135,10 +135,13 @@ public partial class App : Application
                 return;
             }
 
-            _popup.ShowLoading(engine is LocalModelEngine { IsLoaded: false } ? "Loading model…" : "Checking…", text);
+            // "Checking with Apple Intelligence…" / "Checking with Local model…"
+            _popup.ShowLoading(engine is LocalModelEngine { IsLoaded: false }
+                ? "Loading local model…" : $"Checking with {engine.ShortName.Split(" · ")[0]}…", text);
             _popup.ShowAt(anchor);
 
             IReadOnlyList<Suggestion> suggestions;
+            var usedName = engine.ShortName;
             try
             {
                 suggestions = await Task.Run(() => engine.SuggestAsync(text, cts.Token), cts.Token);
@@ -149,11 +152,12 @@ public partial class App : Application
                 // e.g. Apple Intelligence refused the text (safety filter) or isn't ready: use the local model.
                 Log.Write($"built-in engine failed, falling back to local model: {ex.Message}");
                 suggestions = await Task.Run(() => _local.SuggestAsync(text, cts.Token), cts.Token);
+                usedName = $"{_local.ShortName} ({engine.ShortName.Split(" · ")[0]} couldn't handle this text)";
             }
             if (cts.IsCancellationRequested) return;
 
             var noMistakes = suggestions.Count > 0 && suggestions[0].Text == text;
-            _popup.ShowSuggestions(suggestions, noMistakes ? "✓ No mistakes found — or pick a rewrite" : null);
+            _popup.ShowSuggestions(suggestions, noMistakes ? "✓ No mistakes found — or pick a rewrite" : null, usedName);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ShowMessage($"Error: {ex.Message}"); }

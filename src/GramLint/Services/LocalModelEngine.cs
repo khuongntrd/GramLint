@@ -61,6 +61,11 @@ public sealed class LocalModelEngine : IRewriteEngine
 
     public string DisplayName => $"Local model ({Path.GetFileNameWithoutExtension(_settings.ModelPath)})";
 
+    /// <summary>"qwen2.5-1.5b-instruct-q4_k_m.gguf" → "Local model · qwen2.5-1.5b".</summary>
+    public string ShortName =>
+        "Local model · " + System.Text.RegularExpressions.Regex.Replace(
+            Path.GetFileNameWithoutExtension(_settings.ModelPath), @"(?i)[-_.](instruct|chat|it|q\d).*$", "");
+
     public bool IsLoaded => _weights is not null;
     public bool ModelExists => File.Exists(_settings.ModelPath);
 

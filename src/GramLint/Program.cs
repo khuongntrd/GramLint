@@ -38,7 +38,7 @@ internal static class Program
         }
         engine ??= new LocalModelEngine(settings);
         using var _ = engine;
-        Console.WriteLine($"Engine: {engine.DisplayName}");
+        Console.WriteLine($"Engine: {engine.DisplayName}  (popup shows: via {engine.ShortName})");
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         foreach (var s in await engine.SuggestAsync(text, CancellationToken.None))

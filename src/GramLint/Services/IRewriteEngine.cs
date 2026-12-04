@@ -10,6 +10,9 @@ public interface IRewriteEngine : IDisposable
     /// <summary>Shown in the tray menu, e.g. "Apple Intelligence (built-in)".</summary>
     string DisplayName { get; }
 
+    /// <summary>Short name for the suggestions popup, e.g. "Apple Intelligence · on-device".</summary>
+    string ShortName { get; }
+
     Task<IReadOnlyList<Suggestion>> SuggestAsync(string text, CancellationToken ct);
 }
 

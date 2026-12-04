@@ -27,6 +27,7 @@ public sealed partial class AppleIntelligenceEngine : IRewriteEngine
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public string DisplayName => "Apple Intelligence (built-in)";
+    public string ShortName => "Apple Intelligence · on-device";
 
     public static bool IsAvailable(out string reason)
     {
