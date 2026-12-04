@@ -1,0 +1,31 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{csproj,props,targets,xml,axaml,json,yml,yaml,plist}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+
+# ---- StyleCop: rules that conflict with standard .NET conventions (dotnet/runtime style) ----
+# SA1101: no `this.` prefix for member access.
+dotnet_diagnostic.SA1101.severity = none
+# SA1309 / SX1309: private fields use _camelCase (enforced instead of forbidden).
+dotnet_diagnostic.SA1309.severity = none
+dotnet_diagnostic.SX1309.severity = warning
+# SA1633: no copyright header in every file.
+dotnet_diagnostic.SA1633.severity = none
+# SA1600-SA1602: XML docs are written where they help, not required on every member.
+dotnet_diagnostic.SA1600.severity = none
+dotnet_diagnostic.SA1601.severity = none
+dotnet_diagnostic.SA1602.severity = none

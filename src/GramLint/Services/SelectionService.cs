@@ -6,6 +6,7 @@ namespace GramLint.Services;
 /// Reads the selected text of whatever app is focused (by simulating copy) and replaces it
 /// (by simulating paste), restoring the user's clipboard text afterwards.
 /// </summary>
+/// <param name="input">Input service used to simulate the copy and paste shortcuts.</param>
 public sealed class SelectionService(InputService input)
 {
     private string? _savedClipboard;
@@ -31,6 +32,7 @@ public sealed class SelectionService(InputService input)
                 return text;
             }
         }
+
         await RestoreClipboardAsync(); // nothing was selected
         return null;
     }
@@ -48,7 +50,10 @@ public sealed class SelectionService(InputService input)
     private async Task RestoreClipboardAsync()
     {
         if (_savedClipboard is not null)
+        {
             await ClipboardService.SetTextAsync(_savedClipboard);
+        }
+
         _savedClipboard = null;
     }
 }

@@ -8,49 +8,71 @@ namespace GramLint.Services;
 /// </summary>
 public sealed partial class FocusHelper
 {
-    private IntPtr _saved;
+    // ---- macOS (Objective-C runtime) ----
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+
+    private nint _saved;
 
     public void Capture()
     {
         Release();
         if (OperatingSystem.IsWindows())
+        {
             _saved = GetForegroundWindow();
+        }
         else if (OperatingSystem.IsMacOS())
         {
             // [[[NSWorkspace sharedWorkspace] frontmostApplication] retain]
             var ws = MsgSend(objc_getClass("NSWorkspace"), Sel("sharedWorkspace"));
             var app = MsgSend(ws, Sel("frontmostApplication"));
-            _saved = app == IntPtr.Zero ? IntPtr.Zero : MsgSend(app, Sel("retain"));
+            _saved = app == nint.Zero ? nint.Zero : MsgSend(app, Sel("retain"));
         }
     }
 
     public void Restore()
     {
-        if (_saved == IntPtr.Zero) return;
-        if (OperatingSystem.IsWindows())
-            SetForegroundWindow(_saved);
-        else if (OperatingSystem.IsMacOS())
-            MsgSendULong(_saved, Sel("activateWithOptions:"), 0);
-    }
+        if (_saved == nint.Zero)
+        {
+            return;
+        }
 
-    private void Release()
-    {
-        if (OperatingSystem.IsMacOS() && _saved != IntPtr.Zero)
-            MsgSend(_saved, Sel("release"));
-        _saved = IntPtr.Zero;
+        if (OperatingSystem.IsWindows())
+        {
+            SetForegroundWindow(_saved);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            MsgSendULong(_saved, Sel("activateWithOptions:"), 0);
+        }
     }
 
     // ---- Windows ----
-    [LibraryImport("user32.dll")] private static partial IntPtr GetForegroundWindow();
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetForegroundWindow(IntPtr hWnd);
 
-    // ---- macOS (Objective-C runtime) ----
-    private const string ObjC = "/usr/lib/libobjc.A.dylib";
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr objc_getClass(string name);
+
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr sel_registerName(string name);
-    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial IntPtr MsgSend(IntPtr receiver, IntPtr selector);
-    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial IntPtr MsgSendULong(IntPtr receiver, IntPtr selector, ulong arg);
-    private static IntPtr Sel(string name) => sel_registerName(name);
+
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static partial nint MsgSend(nint receiver, nint selector);
+
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static partial nint MsgSendULong(nint receiver, nint selector, ulong arg);
+
+    private static nint Sel(string name) => sel_registerName(name);
+
+    private void Release()
+    {
+        if (OperatingSystem.IsMacOS() && _saved != nint.Zero)
+        {
+            MsgSend(_saved, Sel("release"));
+        }
+
+        _saved = nint.Zero;
+    }
 }

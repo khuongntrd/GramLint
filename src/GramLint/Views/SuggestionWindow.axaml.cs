@@ -13,27 +13,36 @@ public partial class SuggestionWindow : Window
     private IReadOnlyList<Suggestion> _suggestions = [];
     private Action? _action;
 
+    public SuggestionWindow()
+    {
+        InitializeComponent();
+        ActionButton.Click += (_, _) =>
+        {
+            var a = _action;
+            Hide();
+            a?.Invoke();
+        };
+        Deactivated += (_, _) => Dismiss(restoreFocus: false);
+        Closing += (_, e) =>
+        {
+            if (AllowClose)
+            {
+                return;
+            }
+
+            e.Cancel = true; // e.g. Alt+F4: keep the window around for reuse
+            Dismiss(restoreFocus: false);
+        };
+    }
+
     /// <summary>Raised with the chosen replacement text.</summary>
     public event Action<string>? Picked;
 
     /// <summary>Raised when the user dismisses the popup. True = via Esc (give focus back), false = clicked elsewhere.</summary>
     public event Action<bool>? Dismissed;
 
-    /// <summary>Set when the app is quitting, so the window may really close.</summary>
+    /// <summary>Gets or sets a value indicating whether the window may really close (set when the app is quitting).</summary>
     public bool AllowClose { get; set; }
-
-    public SuggestionWindow()
-    {
-        InitializeComponent();
-        ActionButton.Click += (_, _) => { var a = _action; Hide(); a?.Invoke(); };
-        Deactivated += (_, _) => Dismiss(restoreFocus: false);
-        Closing += (_, e) =>
-        {
-            if (AllowClose) return;
-            e.Cancel = true; // e.g. Alt+F4: keep the window around for reuse
-            Dismiss(restoreFocus: false);
-        };
-    }
 
     public void ShowLoading(string status, string? original = null)
     {
@@ -41,7 +50,7 @@ public partial class SuggestionWindow : Window
         StatusText.Text = status;
         Progress.IsVisible = true;
         Progress.IsIndeterminate = true;
-        OriginalText.Text = original?.Trim() ?? "";
+        OriginalText.Text = original?.Trim() ?? string.Empty;
         OriginalText.IsVisible = original is not null;
         Options.ItemsSource = null;
         ActionRow.IsVisible = false;
@@ -76,7 +85,8 @@ public partial class SuggestionWindow : Window
         ActionButton.Content = actionLabel;
     }
 
-    /// <summary>Shows the popup near a point given in screen pixels (falls back to the primary screen center).</summary>
+    /// <summary>Shows the popup near a point on screen.</summary>
+    /// <param name="anchor">Point in screen pixels, or null to center on the primary screen.</param>
     public void ShowAt(PixelPoint? anchor)
     {
         var screen = anchor is { } p ? Screens.ScreenFromPoint(p) : null;
@@ -86,19 +96,28 @@ public partial class SuggestionWindow : Window
             var area = screen.WorkingArea;
             var w = (int)(Width * screen.Scaling);
             var h = (int)(260 * screen.Scaling); // estimate; SizeToContent sets the real height
-            var pos = anchor ?? new PixelPoint(area.X + (area.Width - w) / 2, area.Y + area.Height / 3);
+            var pos = anchor ?? new PixelPoint(area.X + ((area.Width - w) / 2), area.Y + (area.Height / 3));
             pos = new PixelPoint(
-                Math.Clamp(pos.X - w / 4, area.X + 8, area.Right - w - 8),
+                Math.Clamp(pos.X - (w / 4), area.X + 8, area.Right - w - 8),
                 pos.Y + h + 24 > area.Bottom ? Math.Max(area.Y + 8, pos.Y - h - 16) : pos.Y + 24);
             Position = pos;
         }
-        if (!IsVisible) Show();
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
         Activate();
     }
 
     public void Dismiss(bool restoreFocus)
     {
-        if (!IsVisible) return;
+        if (!IsVisible)
+        {
+            return;
+        }
+
         Hide();
         Dismissed?.Invoke(restoreFocus);
     }
@@ -122,6 +141,7 @@ public partial class SuggestionWindow : Window
             Dismiss(restoreFocus: true);
             e.Handled = true;
         }
+
         base.OnKeyDown(e);
     }
 

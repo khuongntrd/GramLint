@@ -4,6 +4,7 @@ namespace GramLint.Services;
 public static class Log
 {
     private static readonly object Gate = new();
+
     public static string Path { get; } = System.IO.Path.Combine(AppSettings.DataDir, "gramlint.log");
 
     public static void Write(string message)
@@ -12,7 +13,11 @@ public static class Log
         {
             lock (Gate)
             {
-                if (File.Exists(Path) && new FileInfo(Path).Length > 1_000_000) File.Delete(Path);
+                if (File.Exists(Path) && new FileInfo(Path).Length > 1_000_000)
+                {
+                    File.Delete(Path);
+                }
+
                 File.AppendAllText(Path, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
             }
         }
