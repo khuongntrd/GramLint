@@ -12,12 +12,12 @@ namespace GramLint;
 
 public partial class App : Application
 {
+    private readonly FocusHelper _focus = new();
     private AppSettings _settings = null!;
     private GrammarEngine _engine = null!;
     private InputService _input = null!;
     private SelectionService _selection = null!;
     private SuggestionWindow _popup = null!;
-    private readonly FocusHelper _focus = new();
 
     private NativeMenuItem _hotkeyItem = null!;
     private NativeMenuItem _statusItem = null!;
@@ -44,7 +44,10 @@ public partial class App : Application
             _popup.Dismissed += restoreFocus =>
             {
                 _requestCts?.Cancel();
-                if (restoreFocus) _focus.Restore();
+                if (restoreFocus)
+                {
+                    _focus.Restore();
+                }
             };
 
             _input = CreateInput();
@@ -53,8 +56,14 @@ public partial class App : Application
             SetupTray();
             _ = StartHookAsync();
 
-            if (_engine.ModelExists) _ = LoadModelAsync();
-            else PromptDownload();
+            if (_engine.ModelExists)
+            {
+                _ = LoadModelAsync();
+            }
+            else
+            {
+                PromptDownload();
+            }
 
             desktop.Exit += (_, _) =>
             {
@@ -64,20 +73,33 @@ public partial class App : Application
                 _engine.Dispose();
             };
         }
+
         base.OnFrameworkInitializationCompleted();
     }
 
-    // ------------------------------------------------------------------ hotkey → suggestions → paste
+    private static NativeMenuItem Item(string header, Action onClick)
+    {
+        var item = new NativeMenuItem(header);
+        item.Click += (_, _) => onClick();
+        return item;
+    }
 
+    private static void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
+    // ------------------------------------------------------------------ hotkey → suggestions → paste
     private InputService CreateInput()
     {
         InputService input;
-        try { input = new InputService(_settings.Hotkey); }
+        try
+        {
+            input = new InputService(_settings.Hotkey);
+        }
         catch (FormatException ex)
         {
             ShowMessage($"{ex.Message} Using the default hotkey.");
             input = new InputService(new AppSettings().Hotkey);
         }
+
         input.HotkeyPressed += () => Dispatcher.UIThread.Post(() => _ = SuggestAsync());
         return input;
     }
@@ -89,11 +111,19 @@ public partial class App : Application
             // Only the native macOS prompt; our own status lives in the menu bar menu.
             MacPermissions.RequestAccessibility();
             _permissionItem.IsVisible = true;
-            while (!MacPermissions.HasAccessibility) await Task.Delay(2000);
+            while (!MacPermissions.HasAccessibility)
+            {
+                await Task.Delay(2000);
+            }
+
             _permissionItem.IsVisible = false;
         }
+
         Log.Write($"starting hook, trusted={MacPermissions.HasAccessibility}");
-        try { await _input.StartAsync(); }
+        try
+        {
+            await _input.StartAsync();
+        }
         catch (Exception ex)
         {
             Log.Write($"hook failed: {ex}");
@@ -103,7 +133,11 @@ public partial class App : Application
 
     private async Task SuggestAsync()
     {
-        if (_busy) return;
+        if (_busy)
+        {
+            return;
+        }
+
         _busy = true;
         _requestCts?.Cancel();
         var cts = _requestCts = new CancellationTokenSource();
@@ -119,11 +153,13 @@ public partial class App : Application
                 ShowMessage($"Select some text first, then press {_input.HotkeyDisplay}.", anchor: anchor);
                 return;
             }
+
             if (text.Length > _settings.MaxSelectionChars)
             {
                 ShowMessage($"Selection is too long ({text.Length} chars, max {_settings.MaxSelectionChars}).", anchor: anchor);
                 return;
             }
+
             if (!_engine.ModelExists)
             {
                 PromptDownload(anchor);
@@ -134,14 +170,23 @@ public partial class App : Application
             _popup.ShowAt(anchor);
 
             var suggestions = await Task.Run(() => _engine.SuggestAsync(text, cts.Token), cts.Token);
-            if (cts.IsCancellationRequested) return;
+            if (cts.IsCancellationRequested)
+            {
+                return;
+            }
 
             var noMistakes = suggestions.Count > 0 && suggestions[0].Text == text;
             _popup.ShowSuggestions(suggestions, noMistakes ? "✓ No mistakes found — or pick a rewrite" : null);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ShowMessage($"Error: {ex.Message}"); }
-        finally { _busy = false; }
+        catch (Exception ex)
+        {
+            ShowMessage($"Error: {ex.Message}");
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task ReplaceAsync(string text)
@@ -152,22 +197,31 @@ public partial class App : Application
             await Task.Delay(150); // let the target window become key again
             await _selection.ReplaceSelectionAsync(text);
         }
-        catch (Exception ex) { ShowMessage($"Could not paste: {ex.Message}"); }
+        catch (Exception ex)
+        {
+            ShowMessage($"Could not paste: {ex.Message}");
+        }
     }
 
     // ------------------------------------------------------------------ helpers
-
     private PixelPoint? MouseAnchor()
     {
         var (x, y) = _input.MousePosition;
-        if (x == 0 && y == 0) return null; // mouse never moved since start
+        if (x == 0 && y == 0)
+        {
+            return null; // mouse never moved since start
+        }
+
         return ToPixels(x, y);
     }
 
     /// <summary>Converts a point in the hook's coordinates into Avalonia screen pixels.</summary>
     private PixelPoint? ToPixels(int x, int y)
     {
-        if (!OperatingSystem.IsMacOS()) return new PixelPoint(x, y);
+        if (!OperatingSystem.IsMacOS())
+        {
+            return new PixelPoint(x, y);
+        }
 
         // macOS reports points; Avalonia positions windows in pixels (points × backing scale).
         var screens = _popup.Screens.All;
@@ -176,8 +230,11 @@ public partial class App : Application
             var b = screen.Bounds;
             var s = screen.Scaling;
             if (x >= b.X / s && x < b.Right / s && y >= b.Y / s && y < b.Bottom / s)
+            {
                 return new PixelPoint((int)(x * s), (int)(y * s));
+            }
         }
+
         // No match (e.g. bounds reported differently): fall back to the primary screen's scale.
         var fallback = (_popup.Screens.Primary ?? screens.FirstOrDefault())?.Scaling ?? 1;
         Log.Write($"ToPixels({x},{y}): no screen matched [{string.Join("; ", screens.Select(sc => $"{sc.Bounds} x{sc.Scaling}"))}], using x{fallback}");
@@ -191,7 +248,6 @@ public partial class App : Application
     }
 
     // ------------------------------------------------------------------ model
-
     private async Task LoadModelAsync()
     {
         SetStatus("Model: loading…");
@@ -210,13 +266,20 @@ public partial class App : Application
     private void PromptDownload(PixelPoint? anchor = null)
     {
         SetStatus("Model: not downloaded");
-        ShowMessage($"GramLint needs a local AI model ({Path.GetFileName(_settings.ModelPath)}, ~1 GB, one-time download).",
-            "Download model", () => _ = DownloadModelAsync(), anchor);
+        ShowMessage(
+            $"GramLint needs a local AI model ({Path.GetFileName(_settings.ModelPath)}, ~1 GB, one-time download).",
+            "Download model",
+            () => _ = DownloadModelAsync(),
+            anchor);
     }
 
     private async Task DownloadModelAsync()
     {
-        if (_downloadCts is not null) return; // already downloading
+        if (_downloadCts is not null)
+        {
+            return; // already downloading
+        }
+
         _downloadCts = new CancellationTokenSource();
         _downloadItem.IsEnabled = false;
         _popup.ShowLoading("Downloading model…");
@@ -234,7 +297,10 @@ public partial class App : Application
             await LoadModelAsync();
             ShowMessage($"Ready! Select text anywhere and press {_input.HotkeyDisplay}.");
         }
-        catch (OperationCanceledException) { SetStatus("Model: not downloaded"); }
+        catch (OperationCanceledException)
+        {
+            SetStatus("Model: not downloaded");
+        }
         catch (Exception ex)
         {
             SetStatus("Model: not downloaded");
@@ -249,7 +315,6 @@ public partial class App : Application
     }
 
     // ------------------------------------------------------------------ tray / menu bar
-
     private void SetupTray()
     {
         var mac = OperatingSystem.IsMacOS();
@@ -273,7 +338,11 @@ public partial class App : Application
             Item("Edit settings…", () => Open(AppSettings.SettingsPath)),
             Item("Open models folder", () => Open(AppSettings.ModelsDir)),
         };
-        if (mac) menu.Add(Item("Accessibility permission…", MacPermissions.OpenAccessibilitySettings));
+        if (mac)
+        {
+            menu.Add(Item("Accessibility permission…", MacPermissions.OpenAccessibilitySettings));
+        }
+
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(Item("Quit GramLint", Quit));
 
@@ -284,7 +353,11 @@ public partial class App : Application
             ToolTipText = "GramLint",
             Menu = menu,
         };
-        if (mac) MacOSProperties.SetIsTemplateIcon(tray, true); // follows light/dark menu bar
+        if (mac)
+        {
+            MacOSProperties.SetIsTemplateIcon(tray, true); // follows light/dark menu bar
+        }
+
         TrayIcon.SetIcons(this, [tray]);
     }
 
@@ -297,6 +370,7 @@ public partial class App : Application
             _shortcutWindow = new ShortcutWindow(_input, ApplyHotkey);
             _shortcutWindow.Closed += (_, _) => _shortcutWindow = null;
         }
+
         _shortcutWindow.Show();
         _shortcutWindow.Activate();
     }
@@ -310,16 +384,7 @@ public partial class App : Application
         UpdateHotkeyItem();
     }
 
-    private static NativeMenuItem Item(string header, Action onClick)
-    {
-        var item = new NativeMenuItem(header);
-        item.Click += (_, _) => onClick();
-        return item;
-    }
-
     private void SetStatus(string text) => Dispatcher.UIThread.Post(() => _statusItem.Header = text);
-
-    private static void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
     private void Quit()
     {

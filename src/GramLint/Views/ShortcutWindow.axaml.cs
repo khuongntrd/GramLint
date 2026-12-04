@@ -12,8 +12,14 @@ public partial class ShortcutWindow : Window
     private readonly Action<string> _apply;
     private bool _recording;
 
-    public ShortcutWindow() : this(null!, _ => { }) { } // for the XAML designer
+    /// <summary>Initializes a new instance of the <see cref="ShortcutWindow"/> class. Used by the XAML designer only.</summary>
+    public ShortcutWindow()
+        : this(null!, _ => { })
+    {
+    }
 
+    /// <summary>Initializes a new instance of the <see cref="ShortcutWindow"/> class.</summary>
+    /// <param name="input">Input service that records the new shortcut and reports the current one.</param>
     /// <param name="apply">Called with the new hotkey setting string after it is validated.</param>
     public ShortcutWindow(InputService input, Action<string> apply)
     {
@@ -45,6 +51,7 @@ public partial class ShortcutWindow : Window
             ShowCurrent();
             return;
         }
+
         _recording = true;
         ShortcutText.Text = "Press keys…";
         ShortcutBox.BorderBrush = new SolidColorBrush(Color.Parse("#16A34A"));
@@ -53,8 +60,14 @@ public partial class ShortcutWindow : Window
 
         _input.RecordNextHotkey(result => Dispatcher.UIThread.Post(() =>
         {
-            if (result is null) ShowCurrent();
-            else Apply(result);
+            if (result is null)
+            {
+                ShowCurrent();
+            }
+            else
+            {
+                Apply(result);
+            }
         }));
     }
 

@@ -3,6 +3,11 @@ namespace GramLint.Services;
 public static class ModelDownloader
 {
     /// <summary>Downloads to a .part file, then renames, so a cancelled download never looks like a model.</summary>
+    /// <param name="url">Address of the model file.</param>
+    /// <param name="destination">Where to save it.</param>
+    /// <param name="progress">Receives the completed fraction, 0 to 1 (only when the server reports the size).</param>
+    /// <param name="ct">Cancels the download.</param>
+    /// <returns>A task that completes when the file is in place.</returns>
     public static async Task DownloadAsync(string url, string destination, IProgress<double> progress, CancellationToken ct)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -24,9 +29,13 @@ public static class ModelDownloader
             {
                 await target.WriteAsync(buffer.AsMemory(0, read), ct);
                 done += read;
-                if (total > 0) progress.Report((double)done / total);
+                if (total > 0)
+                {
+                    progress.Report((double)done / total);
+                }
             }
         }
+
         File.Move(part, destination, overwrite: true);
     }
 }
